@@ -383,7 +383,8 @@ def ask_openrouter(
             {"role": "user", "content": user},
         ],
         "temperature": 0,
-        "max_tokens": 400,
+        "max_tokens": 2500,  # reasoning-enabled free models burn tokens before the answer
+        "reasoning": {"effort": "low"},
     }
     request = urllib.request.Request(
         OPENROUTER_URL,
@@ -406,7 +407,18 @@ def ask_openrouter(
         raise RuntimeError(f"OpenRouter request failed: {exc.reason}") from exc
 
     try:
-        return body["choices"][0]["message"]["content"].strip()
+        choice = body["choices"][0]
+        content = (choice.get("message") or {}).get("content")
+        if not content or not content.strip():
+            model_used = body.get("model", model)
+            usage = body.get("usage", {})
+            raise RuntimeError(
+                f"OpenRouter model {model_used} returned no answer "
+                f"(finish_reason={choice.get('finish_reason')}, "
+                f"reasoning_tokens={usage.get('completion_tokens_details', {}).get('reasoning_tokens', 0)}). "
+                "Retry, or pick a lighter free model with --model."
+            )
+        return content.strip()
     except (KeyError, IndexError, TypeError) as exc:
         raise RuntimeError(f"Unexpected OpenRouter response: {str(body)[:300]}") from exc
 

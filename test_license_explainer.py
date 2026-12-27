@@ -121,7 +121,25 @@ class TestAiFallback(unittest.TestCase):
         self.assertEqual(request.get_header("Authorization"), "Bearer sk-test")
         payload = json.loads(request.data.decode("utf-8"))
         self.assertEqual(payload["model"], "openrouter/free")
+        self.assertEqual(payload["reasoning"], {"effort": "low"})
+        self.assertGreaterEqual(payload["max_tokens"], 2000)
         self.assertIn("Custom terms", payload["messages"][1]["content"])
+
+    def test_openrouter_empty_content_is_a_clean_error(self) -> None:
+        fake_body = json.dumps(
+            {
+                "model": "some/reasoning:free",
+                "choices": [{"finish_reason": "length", "message": {"content": None}}],
+                "usage": {"completion_tokens_details": {"reasoning_tokens": 400}},
+            }
+        ).encode("utf-8")
+        fake_response = io.BytesIO(fake_body)
+        fake_response.__enter__ = lambda self: self
+        fake_response.__exit__ = lambda self, *args: False
+
+        with patch.object(le.urllib.request, "urlopen", return_value=fake_response):
+            with self.assertRaisesRegex(RuntimeError, "returned no answer"):
+                le.ask_openrouter("Custom terms", "sk-test")
 
 
 if __name__ == "__main__":

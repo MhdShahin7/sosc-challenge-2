@@ -122,11 +122,16 @@ If you want a second opinion from an AI model, use OpenRouter's free model route
    python license_explainer.py --ai samples/mit-modified
    ```
 
-4. Optional: choose a different OpenRouter model:
+4. Optional: choose a different OpenRouter model (the default `openrouter/free` rotates through
+   free models, several of which are reasoning models):
 
    ```bash
    python license_explainer.py --ai samples/custom-unknown --model "openrouter/free"
    ```
+
+   The request sets `reasoning: {"effort": "low"}` and a 2500-token budget so reasoning models
+   still produce a visible answer. If the router ever picks a model that burns the whole budget
+   on reasoning, retry or name a specific free model with `--model`.
 
 `--ai` only calls the API when the local result is **unknown** or **tricky**. For a clean recognized
 license it uses the local summary and tells you no AI call was needed. The AI section is always
@@ -144,7 +149,7 @@ If you want to remove the key, just delete `.env`.
 | `python license_explainer.py --ai [folder]` | Add an AI second opinion for unknown/tricky licenses |
 | `python license_explainer.py --model ID --ai [folder]` | Override the default `openrouter/free` model |
 | `python license_explainer.py --key-file PATH --ai [folder]` | Read the key from a different `.env` file |
-| `python -m unittest -v test_license_explainer.py` | Run all 11 tests |
+| `python -m unittest -v test_license_explainer.py` | Run all 12 tests |
 
 ## Sample files
 
