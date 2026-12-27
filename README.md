@@ -17,7 +17,7 @@ Most license files do not answer that in a way a newcomer can read quickly.
 4. Flags known licenses that contain extra restrictions (e.g. MIT with a "non-commercial only" clause).
 5. **Says "Unknown license" honestly** when it does not recognize the text — it never guesses.
 6. Always prints a **not legal advice** note.
-7. Bonus: for unknown or tricky licenses, `--ai` sends the license text to a free OpenRouter model for a second opinion, using an API key read from `key.enc`.
+7. Bonus: for unknown or tricky licenses, `--ai` sends the license text to a free OpenRouter model for a second opinion, using an API key read from `.env`.
 
 ## Run it from scratch (follow these steps literally)
 
@@ -96,9 +96,9 @@ If you want a second opinion from an AI model, use OpenRouter's free model route
    python license_explainer.py --set-key "sk-or-v1-PASTE_YOUR_KEY_HERE"
    ```
 
-   This writes `key.enc` in the repo folder. The file is base64 + XOR obfuscated so your key is
-   not sitting in plain text, and `.gitignore` excludes it — **never commit `key.enc`**.
-   Obfuscation is not strong encryption; treat `key.enc` like a secret file.
+   This writes `.env` in the repo folder with a single line:
+   `OPENROUTER_API_KEY=sk-or-...`. Or create `.env` yourself with that line.
+   `.gitignore` excludes `.env` — **never commit `.env`**; treat it as a secret file.
 
 3. Ask for an AI explanation on an unknown license:
 
@@ -122,18 +122,18 @@ If you want a second opinion from an AI model, use OpenRouter's free model route
 license it uses the local summary and tells you no AI call was needed. The AI section is always
 labelled "unverified, second opinion only", and the "not legal advice" note stays at the bottom.
 
-To use a key file elsewhere, pass `--key-file path/to/key.enc`.
-If you want to remove the key, just delete `key.enc`.
+To use a `.env` file elsewhere, pass `--key-file path/to/.env`.
+If you want to remove the key, just delete `.env`.
 
 ## Command reference
 
 | Command | What it does |
 |---|---|
 | `python license_explainer.py [folder]` | Find and explain the license in `folder` (default: `.`) |
-| `python license_explainer.py --set-key "KEY"` | Save an obfuscated OpenRouter key to `key.enc` and exit |
+| `python license_explainer.py --set-key "KEY"` | Save `OPENROUTER_API_KEY` to `.env` and exit |
 | `python license_explainer.py --ai [folder]` | Add an AI second opinion for unknown/tricky licenses |
 | `python license_explainer.py --model ID --ai [folder]` | Override the default `openrouter/free` model |
-| `python license_explainer.py --key-file PATH --ai [folder]` | Read the key from a different `key.enc` |
+| `python license_explainer.py --key-file PATH --ai [folder]` | Read the key from a different `.env` file |
 | `python -m unittest -v test_license_explainer.py` | Run all 7 tests |
 
 ## Sample files

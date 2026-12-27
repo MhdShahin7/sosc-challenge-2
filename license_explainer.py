@@ -6,7 +6,6 @@ Stdlib only. Step 1: locate a license file and identify common licenses.
 from __future__ import annotations
 
 import argparse
-import base64
 import json
 import re
 import sys
@@ -17,12 +16,11 @@ from pathlib import Path
 LICENSE_PREFIXES = ("license", "licence", "copying")
 LICENSE_EXTS = ("", ".md", ".txt", ".rst", ".html", ".text")
 
-# Bonus: OpenRouter free-model fallback, key stored obfuscated in key.enc.
-DEFAULT_KEY_FILE = Path(__file__).with_name("key.enc")
+# Bonus: OpenRouter free-model fallback, key read from .env.
+DEFAULT_KEY_FILE = Path(__file__).with_name(".env")
+ENV_KEY_NAME = "OPENROUTER_API_KEY"
 DEFAULT_MODEL = "openrouter/free"
 OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
-KEY_PREFIX = "SOSC1:"
-KEY_MASK = b"sosc-challenge-2-local-obfuscation"
 
 
 def find_license(folder: Path) -> Path | None:
@@ -258,38 +256,57 @@ def explain(result: dict[str, object], ai_text: str | None = None) -> str:
     return "\n".join(lines)
 
 
-def _xor_mask(data: bytes) -> bytes:
-    return bytes(byte ^ KEY_MASK[i % len(KEY_MASK)] for i, byte in enumerate(data))
-
-
 def save_key(api_key: str, path: Path = DEFAULT_KEY_FILE) -> Path:
-    """Obfuscate an OpenRouter API key into key.enc (base64 + repeating XOR)."""
+    """Write OPENROUTER_API_KEY into a .env file, keeping any other lines."""
     api_key = api_key.strip()
     if not api_key:
         raise ValueError("API key is empty")
-    encoded = base64.b64encode(_xor_mask(api_key.encode("utf-8"))).decode("ascii")
-    path.write_text(KEY_PREFIX + encoded, encoding="ascii")
+    existing = path.read_text(encoding="utf-8").splitlines() if path.is_file() else []
+    lines: list[str] = []
+    replaced = False
+    for line in existing:
+        stripped = line.strip()
+        if stripped.startswith(ENV_KEY_NAME + "=") or stripped.startswith("# " + ENV_KEY_NAME + "="):
+            if not replaced:
+                lines.append(f"{ENV_KEY_NAME}={api_key}")
+                replaced = True
+            continue
+        lines.append(line)
+    if not replaced:
+        lines.append(f"{ENV_KEY_NAME}={api_key}")
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     try:
         path.chmod(0o600)
     except OSError:
-        pass  # Windows ignores POSIX mode bits; .gitignore keeps it out of git.
+        pass  # Windows ignores POSIX mode bits; .gitignore keeps .env out of git.
     return path
 
 
+def parse_env(text: str) -> dict[str, str]:
+    """Minimal stdlib .env parser: KEY=VALUE lines, # comments, optional quotes."""
+    values: dict[str, str] = {}
+    for raw_line in text.splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#"):
+            continue
+        if "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        key = key.strip()
+        value = value.strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in ("'", '"'):
+            value = value[1:-1]
+        values[key] = value
+    return values
+
+
 def load_key(path: Path = DEFAULT_KEY_FILE) -> str:
-    """Read an OpenRouter API key back from key.enc."""
+    """Read OPENROUTER_API_KEY from a .env file."""
     if not path.is_file():
-        raise ValueError(f"No key file at {path}. Run: python license_explainer.py --set-key YOUR_KEY")
-    raw = path.read_text(encoding="ascii").strip()
-    if not raw.startswith(KEY_PREFIX):
-        raise ValueError(f"Unrecognized key file format in {path}")
-    try:
-        decoded = _xor_mask(base64.b64decode(raw[len(KEY_PREFIX):], validate=True))
-        key = decoded.decode("utf-8").strip()
-    except (ValueError, UnicodeDecodeError) as exc:
-        raise ValueError(f"Corrupted key file {path}: {exc}") from exc
+        raise ValueError(f"No .env file at {path}. Run: python license_explainer.py --set-key YOUR_KEY")
+    key = parse_env(path.read_text(encoding="utf-8")).get(ENV_KEY_NAME, "").strip()
     if not key:
-        raise ValueError(f"Empty key in {path}")
+        raise ValueError(f"{ENV_KEY_NAME} is missing or empty in {path}")
     return key
 
 
@@ -346,8 +363,8 @@ def ask_openrouter(
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Explain a repo's license in plain English.")
     parser.add_argument("folder", nargs="?", default=".", help="Folder to inspect (default: current folder)")
-    parser.add_argument("--set-key", metavar="KEY", help="Store an OpenRouter API key in key.enc and exit")
-    parser.add_argument("--key-file", type=Path, default=DEFAULT_KEY_FILE, help="Path to the encoded key file")
+    parser.add_argument("--set-key", metavar="KEY", help="Store an OpenRouter API key in .env and exit")
+    parser.add_argument("--key-file", type=Path, default=DEFAULT_KEY_FILE, help="Path to the .env file")
     parser.add_argument("--ai", action="store_true", help="Ask OpenRouter about an unknown or tricky license")
     parser.add_argument("--model", default=DEFAULT_MODEL, help=f"OpenRouter model (default: {DEFAULT_MODEL})")
     args = parser.parse_args(argv)
@@ -358,7 +375,7 @@ def main(argv: list[str] | None = None) -> int:
         except ValueError as exc:
             print(f"Key error: {exc}", file=sys.stderr)
             return 1
-        print(f"Saved obfuscated key to {saved} (light obfuscation, not encryption; never commit it).")
+        print(f"Saved {ENV_KEY_NAME} to {saved} (.env is gitignored; never commit it).")
         return 0
 
     folder = Path(args.folder)

@@ -68,15 +68,20 @@ class TestDetection(unittest.TestCase):
 
 
 class TestAiFallback(unittest.TestCase):
-    def test_key_roundtrip_and_bad_format(self) -> None:
+    def test_env_key_roundtrip_and_missing_var(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            key_file = Path(tmp) / "key.enc"
-            le.save_key("sk-or-example-999", key_file)
-            self.assertEqual(le.load_key(key_file), "sk-or-example-999")
-            self.assertNotIn("sk-or-example-999", key_file.read_text(encoding="ascii"))
-            key_file.write_text("plaintext", encoding="ascii")
+            env_file = Path(tmp) / ".env"
+            le.save_key("sk-or-example-999", env_file)
+            self.assertEqual(le.load_key(env_file), "sk-or-example-999")
+            self.assertIn("OPENROUTER_API_KEY=sk-or-example-999", env_file.read_text(encoding="utf-8"))
+            # Updating the key keeps any other lines intact.
+            env_file.write_text("# my settings\nOTHER=1\nOPENROUTER_API_KEY=old\n", encoding="utf-8")
+            le.save_key("sk-or-new-888", env_file)
+            self.assertEqual(le.load_key(env_file), "sk-or-new-888")
+            self.assertIn("OTHER=1", env_file.read_text(encoding="utf-8"))
+            env_file.write_text("OTHER=1\n", encoding="utf-8")
             with self.assertRaises(ValueError):
-                le.load_key(key_file)
+                le.load_key(env_file)
 
     def test_openrouter_request_and_response(self) -> None:
         fake_body = json.dumps(
