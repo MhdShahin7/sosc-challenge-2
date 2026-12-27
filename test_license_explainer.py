@@ -42,6 +42,27 @@ class TestDetection(unittest.TestCase):
         self.assertIn("not legal advice", report)
         self.assertNotIn("You can:", report)
 
+    def test_readme_mentioning_mit_is_not_a_license(self) -> None:
+        readme = SAMPLES / "readme-mentions-mit" / "README.md"
+        self.assertIsNone(le.find_license(SAMPLES / "readme-mentions-mit"))
+        self.assertEqual(le.detect_license(readme.read_text(encoding="utf-8"))["id"], "unknown")
+
+    def test_short_license_stub_is_not_guessed(self) -> None:
+        stub = le.find_license(SAMPLES / "license-stub")
+        self.assertIsNotNone(stub)
+        self.assertEqual(le.detect_license(stub.read_text(encoding="utf-8"))["id"], "unknown")
+
+    def test_license_notes_filename_is_skipped(self) -> None:
+        self.assertIsNone(le.find_license(SAMPLES / "license-notes"))
+
+    def test_cli_reports_unknown_when_only_readme_mentions_mit(self) -> None:
+        output = io.StringIO()
+        with patch("sys.stdout", output):
+            code = le.main([str(SAMPLES / "readme-mentions-mit")])
+        self.assertEqual(code, 1)
+        self.assertIn("Recognized: Unknown license", output.getvalue())
+        self.assertNotIn("You can:", output.getvalue())
+
     def test_modified_mit_is_flagged_tricky(self) -> None:
         path = le.find_license(SAMPLES / "mit-modified")
         self.assertIsNotNone(path)

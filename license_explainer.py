@@ -15,6 +15,9 @@ from pathlib import Path
 
 LICENSE_PREFIXES = ("license", "licence", "copying")
 LICENSE_EXTS = ("", ".md", ".txt", ".rst", ".html", ".text")
+# Files whose names say they are commentary about licensing, not the license itself.
+NON_LICENSE_STEM_WORDS = ("readme", "faq", "notes", "guide", "summary", "info", "howto", "explanation")
+MIN_LICENSE_CHARS = 220
 
 # Bonus: OpenRouter free-model fallback, key read from .env.
 DEFAULT_KEY_FILE = Path(__file__).with_name(".env")
@@ -36,7 +39,11 @@ def find_license(folder: Path) -> Path | None:
             name = entry.name.lower()
             stem = Path(name).stem.lower()
             suffix = Path(name).suffix.lower()
-            if stem.startswith(LICENSE_PREFIXES) and suffix in LICENSE_EXTS:
+            if (
+                stem.startswith(LICENSE_PREFIXES)
+                and suffix in LICENSE_EXTS
+                and not any(word in stem for word in NON_LICENSE_STEM_WORDS)
+            ):
                 found.append(entry)
         return found
 
@@ -67,46 +74,79 @@ def normalize(text: str) -> str:
     return text
 
 
-# Each rule: (id, display name, all required distinctive phrases)
+# Each rule: (id, display name, all required distinctive phrases).
+# A rule needs BOTH the formal header/version AND real grant/body language,
+# so a README that merely names or links a license cannot match.
 RULES: list[tuple[str, str, tuple[str, ...]]] = [
     (
         "Unlicense",
         "The Unlicense (public domain)",
-        ("this is free and unencumbered software released into the public domain",),
+        (
+            "this is free and unencumbered software released into the public domain",
+            "anyone is free to copy",
+            "unlicense.org",
+        ),
     ),
     (
         "MIT",
         "MIT License",
         (
             "permission is hereby granted, free of charge, to any person obtaining a copy",
-            "the above copyright notice and this permission notice shall be included",
             "without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense",
+            "the above copyright notice and this permission notice shall be included",
+            "without warranty of any kind",
         ),
     ),
     (
         "Apache-2.0",
         "Apache License 2.0",
-        ("apache license", "version 2.0, january 2004", "http://www.apache.org/licenses/"),
+        (
+            "apache license",
+            "version 2.0, january 2004",
+            "http://www.apache.org/licenses/",
+            "terms and conditions for use, reproduction, and distribution",
+            "grant of copyright license",
+        ),
     ),
     (
         "GPL-3.0-or-later",
         "GNU GPL v3 (or later)",
-        ("gnu general public license", "version 3, 29 june 2007"),
+        (
+            "gnu general public license",
+            "version 3, 29 june 2007",
+            "everyone is permitted to copy and distribute verbatim copies",
+            "copyleft",
+        ),
     ),
     (
         "GPL-2.0-or-later",
         "GNU GPL v2 (or later)",
-        ("gnu general public license", "version 2, june 1991"),
+        (
+            "gnu general public license",
+            "version 2, june 1991",
+            "everyone is permitted to copy and distribute verbatim copies",
+            "preamble",
+        ),
     ),
     (
         "LGPL-3.0",
         "GNU LGPL v3",
-        ("gnu lesser general public license", "version 3, 29 june 2007"),
+        (
+            "gnu lesser general public license",
+            "version 3, 29 june 2007",
+            "everyone is permitted to copy and distribute verbatim copies",
+            "preamble",
+        ),
     ),
     (
         "LGPL-2.1",
         "GNU LGPL v2.1",
-        ("gnu lesser general public license", "version 2.1, february 1999"),
+        (
+            "gnu lesser general public license",
+            "version 2.1, february 1999",
+            "everyone is permitted to copy and distribute verbatim copies",
+            "preamble",
+        ),
     ),
     (
         "BSD-3-Clause",
@@ -115,17 +155,27 @@ RULES: list[tuple[str, str, tuple[str, ...]]] = [
             "redistribution and use in source and binary forms",
             "neither the name of",
             "may be used to endorse or promote products derived",
+            "this software is provided by the copyright holders",
         ),
     ),
     (
         "BSD-2-Clause",
         "BSD 2-Clause License",
-        ("redistribution and use in source and binary forms", "list of conditions and the following disclaimer"),
+        (
+            "redistribution and use in source and binary forms",
+            "list of conditions and the following disclaimer",
+            "retain the above copyright notice",
+        ),
     ),
     (
         "MPL-2.0",
         "Mozilla Public License 2.0",
-        ("mozilla public license version 2.0", "mozilla.org/mpl/2.0/"),
+        (
+            "mozilla public license version 2.0",
+            "mozilla.org/mpl/2.0/",
+            "definitions",
+            "license grants and conditions",
+        ),
     ),
 ]
 
@@ -147,7 +197,8 @@ TRICKY_MARKERS = (
 def detect_license(text: str) -> dict[str, object]:
     """Identify a common license. Never guess when evidence is missing."""
     norm = normalize(text)
-    if len(norm) < 40:
+    # A short note or README mention is never enough evidence of a license grant.
+    if len(norm) < MIN_LICENSE_CHARS:
         return {"id": "unknown", "name": "Unknown license", "tricky": False}
 
     # BSD-3 must be tested before BSD-2 (its text is a superset).
@@ -381,7 +432,8 @@ def main(argv: list[str] | None = None) -> int:
     folder = Path(args.folder)
     path = find_license(folder)
     if path is None:
-        print(f"No LICENSE / COPYING file found in: {folder.resolve()}")
+        print(f"License file: none found in {folder.resolve()}\n")
+        print(explain({"id": "unknown", "name": "Unknown license", "tricky": False}))
         return 1
 
     license_text = path.read_text(encoding="utf-8", errors="replace")

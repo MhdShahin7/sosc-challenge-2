@@ -16,6 +16,8 @@ Most license files do not answer that in a way a newcomer can read quickly.
 3. Prints a short **You can / You must / Watch out** summary in plain English.
 4. Flags known licenses that contain extra restrictions (e.g. MIT with a "non-commercial only" clause).
 5. **Says "Unknown license" honestly** when it does not recognize the text — it never guesses.
+   A `README.md` that merely mentions MIT/Apache/GPL is not treated as a license file, and short
+   "MIT License — see link" stubs are not recognized as a full grant.
 6. Always prints a **not legal advice** note.
 7. Bonus: for unknown or tricky licenses, `--ai` sends the license text to a free OpenRouter model for a second opinion, using an API key read from `.env`.
 
@@ -65,7 +67,15 @@ If that says Python is not found on Windows, try `py -3 --version` and use `py -
    python license_explainer.py samples/mit-modified
    ```
 
-7. Use it on any repo you cloned, passing that repo's folder path:
+7. Check the false-positive case (a README that mentions MIT/Apache/GPL but is not a license):
+
+   ```bash
+   python license_explainer.py samples/readme-mentions-mit
+   ```
+
+   It should say `Recognized: Unknown license` and give you no permissions.
+
+8. Use it on any repo you cloned, passing that repo's folder path:
 
    ```bash
    python license_explainer.py path/to/the/cloned/repo
@@ -134,7 +144,7 @@ If you want to remove the key, just delete `.env`.
 | `python license_explainer.py --ai [folder]` | Add an AI second opinion for unknown/tricky licenses |
 | `python license_explainer.py --model ID --ai [folder]` | Override the default `openrouter/free` model |
 | `python license_explainer.py --key-file PATH --ai [folder]` | Read the key from a different `.env` file |
-| `python -m unittest -v test_license_explainer.py` | Run all 7 tests |
+| `python -m unittest -v test_license_explainer.py` | Run all 11 tests |
 
 ## Sample files
 
@@ -143,6 +153,9 @@ If you want to remove the key, just delete `.env`.
   tiny recognizable license texts.
 - `samples/mit-modified/LICENSE` — MIT with an added "non-commercial" clause (tricky).
 - `samples/custom-unknown/LICENSE` — a hand-written rule set the detector must **not** recognize.
+- `samples/readme-mentions-mit/README.md`, `samples/license-stub/LICENSE`,
+  `samples/license-notes/LICENSE-NOTES.md` — false-positive traps that must stay "Unknown license"
+  (or be ignored as documentation rather than a license file).
 
 ## Limits
 
