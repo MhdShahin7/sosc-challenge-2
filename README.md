@@ -79,7 +79,7 @@ If that says Python is not found on Windows, try `py -3 --version` and use `py -
    ```
 
    On Windows, paste the full path in quotes if it has spaces, e.g.
-   `python license_explainer.py "C:\Users\shadi\Documents\My Repo"`.
+   `python license_explainer.py "C:\Users\<your-username>\Documents\My Repo"`.
 
 ## Bonus: AI explanation for unknown or tricky licenses
 
