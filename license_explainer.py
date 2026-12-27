@@ -6,12 +6,23 @@ Stdlib only. Step 1: locate a license file and identify common licenses.
 from __future__ import annotations
 
 import argparse
+import base64
+import json
 import re
 import sys
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 LICENSE_PREFIXES = ("license", "licence", "copying")
 LICENSE_EXTS = ("", ".md", ".txt", ".rst", ".html", ".text")
+
+# Bonus: OpenRouter free-model fallback, key stored obfuscated in key.enc.
+DEFAULT_KEY_FILE = Path(__file__).with_name("key.enc")
+DEFAULT_MODEL = "openrouter/free"
+OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
+KEY_PREFIX = "SOSC1:"
+KEY_MASK = b"sosc-challenge-2-local-obfuscation"
 
 
 def find_license(folder: Path) -> Path | None:
@@ -244,10 +255,108 @@ def explain(result: dict[str, object], ai_text: str | None = None) -> str:
     return "\n".join(lines)
 
 
+def _xor_mask(data: bytes) -> bytes:
+    return bytes(byte ^ KEY_MASK[i % len(KEY_MASK)] for i, byte in enumerate(data))
+
+
+def save_key(api_key: str, path: Path = DEFAULT_KEY_FILE) -> Path:
+    """Obfuscate an OpenRouter API key into key.enc (base64 + repeating XOR)."""
+    api_key = api_key.strip()
+    if not api_key:
+        raise ValueError("API key is empty")
+    encoded = base64.b64encode(_xor_mask(api_key.encode("utf-8"))).decode("ascii")
+    path.write_text(KEY_PREFIX + encoded, encoding="ascii")
+    try:
+        path.chmod(0o600)
+    except OSError:
+        pass  # Windows ignores POSIX mode bits; .gitignore keeps it out of git.
+    return path
+
+
+def load_key(path: Path = DEFAULT_KEY_FILE) -> str:
+    """Read an OpenRouter API key back from key.enc."""
+    if not path.is_file():
+        raise ValueError(f"No key file at {path}. Run: python license_explainer.py --set-key YOUR_KEY")
+    raw = path.read_text(encoding="ascii").strip()
+    if not raw.startswith(KEY_PREFIX):
+        raise ValueError(f"Unrecognized key file format in {path}")
+    try:
+        decoded = _xor_mask(base64.b64decode(raw[len(KEY_PREFIX):], validate=True))
+        key = decoded.decode("utf-8").strip()
+    except (ValueError, UnicodeDecodeError) as exc:
+        raise ValueError(f"Corrupted key file {path}: {exc}") from exc
+    if not key:
+        raise ValueError(f"Empty key in {path}")
+    return key
+
+
+def ask_openrouter(
+    license_text: str, api_key: str, model: str = DEFAULT_MODEL, detected_id: str = "unknown"
+) -> str:
+    """Ask an OpenRouter free model to explain an unknown or tricky license."""
+    system = (
+        "You explain software license text in plain English for beginners. "
+        "Reply with exactly three short labeled bullets: 'You can:', 'You must:', 'Watch out:'. "
+        "Base every statement on the text you were given. If the text is not a real license, "
+        "is too vague, or you cannot tell what it allows, say so plainly instead of guessing. "
+        "Under 140 words. No legal advice."
+    )
+    user = (
+        f"Local detector result: {detected_id}\n\n"
+        f"LICENSE TEXT:\n{license_text[:12000]}"
+    )
+    payload = {
+        "model": model,
+        "messages": [
+            {"role": "system", "content": system},
+            {"role": "user", "content": user},
+        ],
+        "temperature": 0,
+        "max_tokens": 400,
+    }
+    request = urllib.request.Request(
+        OPENROUTER_URL,
+        data=json.dumps(payload).encode("utf-8"),
+        headers={
+            "Authorization": f"Bearer {api_key}",
+            "Content-Type": "application/json",
+            "HTTP-Referer": "https://github.com/sosc-challenge-2",
+            "X-Title": "license-explainer",
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:
+            body = json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        detail = exc.read().decode("utf-8", errors="replace")[:300]
+        raise RuntimeError(f"OpenRouter HTTP {exc.code}: {detail}") from exc
+    except urllib.error.URLError as exc:
+        raise RuntimeError(f"OpenRouter request failed: {exc.reason}") from exc
+
+    try:
+        return body["choices"][0]["message"]["content"].strip()
+    except (KeyError, IndexError, TypeError) as exc:
+        raise RuntimeError(f"Unexpected OpenRouter response: {str(body)[:300]}") from exc
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Explain a repo's license in plain English.")
     parser.add_argument("folder", nargs="?", default=".", help="Folder to inspect (default: current folder)")
+    parser.add_argument("--set-key", metavar="KEY", help="Store an OpenRouter API key in key.enc and exit")
+    parser.add_argument("--key-file", type=Path, default=DEFAULT_KEY_FILE, help="Path to the encoded key file")
+    parser.add_argument("--ai", action="store_true", help="Ask OpenRouter about an unknown or tricky license")
+    parser.add_argument("--model", default=DEFAULT_MODEL, help=f"OpenRouter model (default: {DEFAULT_MODEL})")
     args = parser.parse_args(argv)
+
+    if args.set_key is not None:
+        try:
+            saved = save_key(args.set_key, args.key_file)
+        except ValueError as exc:
+            print(f"Key error: {exc}", file=sys.stderr)
+            return 1
+        print(f"Saved obfuscated key to {saved} (light obfuscation, not encryption; never commit it).")
+        return 0
 
     folder = Path(args.folder)
     path = find_license(folder)
@@ -255,10 +364,25 @@ def main(argv: list[str] | None = None) -> int:
         print(f"No LICENSE / COPYING file found in: {folder.resolve()}")
         return 1
 
-    result = detect_license(path.read_text(encoding="utf-8", errors="replace"))
+    license_text = path.read_text(encoding="utf-8", errors="replace")
+    result = detect_license(license_text)
+    ai_text: str | None = None
+    ai_error = False
+
+    if args.ai:
+        if result["id"] == "unknown" or result.get("tricky"):
+            try:
+                api_key = load_key(args.key_file)
+                ai_text = ask_openrouter(license_text, api_key, args.model, str(result["id"]))
+            except (ValueError, RuntimeError) as exc:
+                print(f"AI fallback unavailable: {exc}", file=sys.stderr)
+                ai_error = True
+        else:
+            print("AI fallback is only used for unknown or tricky licenses; using the local summary.")
+
     print(f"License file: {path}\n")
-    print(explain(result))
-    return 0
+    print(explain(result, ai_text))
+    return 1 if ai_error else 0
 
 
 if __name__ == "__main__":
