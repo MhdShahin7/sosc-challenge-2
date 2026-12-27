@@ -155,7 +155,9 @@ def detect_license(text: str) -> dict[str, object]:
     # BSD-3 must be tested before BSD-2 (its text is a superset).
     for lic_id, display, required in RULES:
         if all(p in norm for p in required):
-            tricky = any(m in norm for m in TRICKY_MARKERS)
+            # The Unlicense explicitly says "commercial or non-commercial", so
+            # restriction markers only flag non-standard licenses.
+            tricky = False if lic_id == "Unlicense" else any(m in norm for m in TRICKY_MARKERS)
             return {
                 "id": lic_id + (" (modified)" if tricky else ""),
                 "name": display + (" — with extra/restricted terms" if tricky else ""),
@@ -231,14 +233,15 @@ def explain(result: dict[str, object], ai_text: str | None = None) -> str:
         lines.append(f"Recognized: {result['name']}")
         summary = SUMMARIES[base_id]
         lines.append("")
+        if result.get("tricky"):
+            lines.append("HEADS UP: this file adds restrictions that may override the standard rules below.")
+            lines.append("")
         lines.append("You can:")
         lines.extend(f"  - {item}" for item in summary["can"])
         lines.append("You must:")
         lines.extend(f"  - {item}" for item in summary["must"])
         lines.append("Watch out:")
         lines.extend(f"  - {item}" for item in summary["watch"])
-        if result.get("tricky"):
-            lines.append("  - This file has extra or restrictive terms beyond the standard license; read the full text.")
     else:
         lines.append("Recognized: Unknown license")
         lines.append("")

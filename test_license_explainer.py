@@ -1,0 +1,102 @@
+#!/usr/bin/env python3
+"""Quick stdlib tests for license_explainer (no pip installs needed)."""
+from __future__ import annotations
+
+import io
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import license_explainer as le
+
+SAMPLES = Path(__file__).with_name("samples")
+
+
+class TestDetection(unittest.TestCase):
+    def test_known_samples(self) -> None:
+        expected = {
+            "mit": "MIT",
+            "apache-2.0": "Apache-2.0",
+            "gpl-3.0": "GPL-3.0-or-later",
+            "bsd-3-clause": "BSD-3-Clause",
+            "mpl-2.0": "MPL-2.0",
+            "unlicense": "Unlicense",
+        }
+        for folder, lic_id in expected.items():
+            with self.subTest(folder=folder):
+                path = le.find_license(SAMPLES / folder)
+                self.assertIsNotNone(path)
+                result = le.detect_license(path.read_text(encoding="utf-8"))
+                self.assertEqual(result["id"], lic_id)
+                self.assertFalse(result["tricky"])
+
+    def test_unknown_sample_is_not_guessed(self) -> None:
+        path = le.find_license(SAMPLES / "custom-unknown")
+        self.assertIsNotNone(path)
+        result = le.detect_license(path.read_text(encoding="utf-8"))
+        self.assertEqual(result["id"], "unknown")
+        report = le.explain(result)
+        self.assertIn("don't recognize", report)
+        self.assertIn("not legal advice", report)
+        self.assertNotIn("You can:", report)
+
+    def test_modified_mit_is_flagged_tricky(self) -> None:
+        path = le.find_license(SAMPLES / "mit-modified")
+        self.assertIsNotNone(path)
+        result = le.detect_license(path.read_text(encoding="utf-8"))
+        self.assertEqual(result["id"], "MIT (modified)")
+        self.assertTrue(result["tricky"])
+        self.assertIn("HEADS UP", le.explain(result))
+
+    def test_explain_sections_and_disclaimer(self) -> None:
+        result = le.detect_license((SAMPLES / "mit" / "LICENSE").read_text(encoding="utf-8"))
+        report = le.explain(result)
+        for heading in ("You can:", "You must:", "Watch out:", "not legal advice"):
+            self.assertIn(heading, report)
+
+    def test_find_license_prefers_root_and_accepts_copying(self) -> None:
+        self.assertEqual(le.find_license(SAMPLES / "apache-2.0").name, "COPYING")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "docs").mkdir()
+            (root / "docs" / "LICENSE.md").write_text("in docs", encoding="utf-8")
+            self.assertEqual(le.find_license(root).name, "LICENSE.md")
+            (root / "LICENSE").write_text("at root", encoding="utf-8")
+            self.assertEqual(le.find_license(root).name, "LICENSE")
+
+
+class TestAiFallback(unittest.TestCase):
+    def test_key_roundtrip_and_bad_format(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            key_file = Path(tmp) / "key.enc"
+            le.save_key("sk-or-example-999", key_file)
+            self.assertEqual(le.load_key(key_file), "sk-or-example-999")
+            self.assertNotIn("sk-or-example-999", key_file.read_text(encoding="ascii"))
+            key_file.write_text("plaintext", encoding="ascii")
+            with self.assertRaises(ValueError):
+                le.load_key(key_file)
+
+    def test_openrouter_request_and_response(self) -> None:
+        fake_body = json.dumps(
+            {"choices": [{"message": {"content": "You can: read it.\nYou must: ask first.\nWatch out: vague."}}]}
+        ).encode("utf-8")
+        fake_response = io.BytesIO(fake_body)
+        fake_response.__enter__ = lambda self: self
+        fake_response.__exit__ = lambda self, *args: False
+
+        with patch.object(le.urllib.request, "urlopen", return_value=fake_response) as mocked:
+            text = le.ask_openrouter("Custom terms", "sk-test", "openrouter/free", "unknown")
+
+        self.assertIn("You can: read it.", text)
+        request = mocked.call_args.args[0]
+        self.assertEqual(request.full_url, le.OPENROUTER_URL)
+        self.assertEqual(request.get_header("Authorization"), "Bearer sk-test")
+        payload = json.loads(request.data.decode("utf-8"))
+        self.assertEqual(payload["model"], "openrouter/free")
+        self.assertIn("Custom terms", payload["messages"][1]["content"])
+
+
+if __name__ == "__main__":
+    unittest.main()
