@@ -133,11 +133,13 @@ class TestAiFallback(unittest.TestCase):
                 "usage": {"completion_tokens_details": {"reasoning_tokens": 400}},
             }
         ).encode("utf-8")
-        fake_response = io.BytesIO(fake_body)
-        fake_response.__enter__ = lambda self: self
-        fake_response.__exit__ = lambda self, *args: False
+        def fake_urlopen(_request, _timeout=None):
+            response = io.BytesIO(fake_body)
+            response.__enter__ = lambda self: self
+            response.__exit__ = lambda self, *args: False
+            return response
 
-        with patch.object(le.urllib.request, "urlopen", return_value=fake_response) as mocked:
+        with patch.object(le.urllib.request, "urlopen", side_effect=fake_urlopen) as mocked:
             with self.assertRaisesRegex(RuntimeError, "returned no answer"):
                 le.ask_openrouter("Custom terms", "sk-test")
         self.assertEqual(mocked.call_count, 3)
