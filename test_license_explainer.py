@@ -133,7 +133,7 @@ class TestAiFallback(unittest.TestCase):
                 "usage": {"completion_tokens_details": {"reasoning_tokens": 400}},
             }
         ).encode("utf-8")
-        def fake_urlopen(_request, _timeout=None):
+        def fake_urlopen(_request, timeout=None):
             response = io.BytesIO(fake_body)
             response.__enter__ = lambda self: self
             response.__exit__ = lambda self, *args: False
