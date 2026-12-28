@@ -93,6 +93,8 @@ If that says Python is not found on Windows, try `py -3 --version` and use `py -
 
 ## Bonus: AI explanation for unknown or tricky licenses
 
+![AI feature output](screenshot.jpg)
+
 The local detector is deliberately honest: when it does not know, it says so.
 If you want a second opinion from an AI model, use OpenRouter's free model router
 (`openrouter/free`, $0 prompt and completion on the free tier).
