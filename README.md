@@ -167,6 +167,12 @@ If you want to remove the key, just delete `.env`.
   `samples/license-notes/LICENSE-NOTES.md` — false-positive traps that must stay "Unknown license"
   (or be ignored as documentation rather than a license file).
 
+## AI session log
+
+- Full build transcript: [`ai-session.json`](https://github.com/MhdShahin7/sosc-challenge-2/blob/main/ai-session.json)
+- Short written log: [`AI-LOG.md`](AI-LOG.md)
+- Notes folder: [`ai-session/`](ai-session/README.md)
+
 ## Limits
 
 - Detection matches distinctive phrases from license texts. Abbreviated, translated, or heavily
