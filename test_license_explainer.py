@@ -137,9 +137,16 @@ class TestAiFallback(unittest.TestCase):
         fake_response.__enter__ = lambda self: self
         fake_response.__exit__ = lambda self, *args: False
 
-        with patch.object(le.urllib.request, "urlopen", return_value=fake_response):
+        with patch.object(le.urllib.request, "urlopen", return_value=fake_response) as mocked:
             with self.assertRaisesRegex(RuntimeError, "returned no answer"):
                 le.ask_openrouter("Custom terms", "sk-test")
+        self.assertEqual(mocked.call_count, 3)
+
+    def test_console_safe_replaces_unprintable_punctuation(self) -> None:
+        self.assertEqual(
+            le.console_safe("MIT\u2011style \u201cAS IS\u201d \u2022 no warranty"),
+            'MIT-style "AS IS" - no warranty',
+        )
 
 
 if __name__ == "__main__":

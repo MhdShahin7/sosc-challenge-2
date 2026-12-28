@@ -129,9 +129,12 @@ If you want a second opinion from an AI model, use OpenRouter's free model route
    python license_explainer.py --ai samples/custom-unknown --model "openrouter/free"
    ```
 
-   The request sets `reasoning: {"effort": "low"}` and a 2500-token budget so reasoning models
-   still produce a visible answer. If the router ever picks a model that burns the whole budget
-   on reasoning, retry or name a specific free model with `--model`.
+   The request sets `reasoning: {"effort": "low"}` and a 2500-token budget, and retries up to
+   3 times if the router picks a reasoning model that burns the whole budget without an answer.
+   For a non-reasoning free model, try `--model "google/gemma-4-31b-it:free"` (free-tier rate
+   limits apply). The prompt tells the AI not to guess when a file only references a license or
+   is a truncated excerpt; tiny sample files are excerpts, so the AI will often flag them as
+   incomplete while full license files get a complete summary.
 
 `--ai` only calls the API when the local result is **unknown** or **tricky**. For a clean recognized
 license it uses the local summary and tells you no AI call was needed. The AI section is always
@@ -149,7 +152,7 @@ If you want to remove the key, just delete `.env`.
 | `python license_explainer.py --ai [folder]` | Add an AI second opinion for unknown/tricky licenses |
 | `python license_explainer.py --model ID --ai [folder]` | Override the default `openrouter/free` model |
 | `python license_explainer.py --key-file PATH --ai [folder]` | Read the key from a different `.env` file |
-| `python -m unittest -v test_license_explainer.py` | Run all 12 tests |
+| `python -m unittest -v test_license_explainer.py` | Run all 13 tests |
 
 ## Sample files
 

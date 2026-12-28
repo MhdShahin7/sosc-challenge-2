@@ -367,9 +367,13 @@ def ask_openrouter(
     """Ask an OpenRouter free model to explain an unknown or tricky license."""
     system = (
         "You explain software license text in plain English for beginners. "
+        "Describe only what the text grants for the covered software, not the permission "
+        "to copy the license document itself. "
         "Reply with exactly three short labeled bullets: 'You can:', 'You must:', 'Watch out:'. "
-        "Base every statement on the text you were given. If the text is not a real license, "
-        "is too vague, or you cannot tell what it allows, say so plainly instead of guessing. "
+        "If the text is only a short note, title, or link that references a license instead of "
+        "the actual terms, do NOT list permissions; say plainly that the file does not contain "
+        "enough terms to tell what it allows. If it is a truncated excerpt, say so. "
+        "If the text is not a real license or is ambiguous, say so plainly instead of guessing. "
         "Under 140 words. No legal advice."
     )
     user = (
@@ -397,30 +401,46 @@ def ask_openrouter(
         },
         method="POST",
     )
-    try:
-        with urllib.request.urlopen(request, timeout=30) as response:
-            body = json.loads(response.read().decode("utf-8"))
-    except urllib.error.HTTPError as exc:
-        detail = exc.read().decode("utf-8", errors="replace")[:300]
-        raise RuntimeError(f"OpenRouter HTTP {exc.code}: {detail}") from exc
-    except urllib.error.URLError as exc:
-        raise RuntimeError(f"OpenRouter request failed: {exc.reason}") from exc
+    last_failure = ""
+    for attempt in range(3):
+        try:
+            with urllib.request.urlopen(request, timeout=60) as response:
+                body = json.loads(response.read().decode("utf-8"))
+        except urllib.error.HTTPError as exc:
+            detail = exc.read().decode("utf-8", errors="replace")[:300]
+            raise RuntimeError(f"OpenRouter HTTP {exc.code}: {detail}") from exc
+        except urllib.error.URLError as exc:
+            raise RuntimeError(f"OpenRouter request failed: {exc.reason}") from exc
 
-    try:
-        choice = body["choices"][0]
-        content = (choice.get("message") or {}).get("content")
-        if not content or not content.strip():
+        try:
+            choice = body["choices"][0]
+            content = (choice.get("message") or {}).get("content")
+            if content and content.strip():
+                return content.strip()
             model_used = body.get("model", model)
             usage = body.get("usage", {})
-            raise RuntimeError(
+            last_failure = (
                 f"OpenRouter model {model_used} returned no answer "
                 f"(finish_reason={choice.get('finish_reason')}, "
-                f"reasoning_tokens={usage.get('completion_tokens_details', {}).get('reasoning_tokens', 0)}). "
-                "Retry, or pick a lighter free model with --model."
+                f"reasoning_tokens={usage.get('completion_tokens_details', {}).get('reasoning_tokens', 0)})."
             )
-        return content.strip()
-    except (KeyError, IndexError, TypeError) as exc:
-        raise RuntimeError(f"Unexpected OpenRouter response: {str(body)[:300]}") from exc
+        except (KeyError, IndexError, TypeError) as exc:
+            raise RuntimeError(f"Unexpected OpenRouter response: {str(body)[:300]}") from exc
+
+    raise RuntimeError(
+        f"{last_failure} Retried 3 times; retry later or use --model google/gemma-4-31b-it:free."
+    )
+
+
+def console_safe(text: str) -> str:
+    """Map fancy Unicode punctuation to ASCII and drop chars the console cannot print."""
+    encoding = getattr(sys.stdout, "encoding", None) or "utf-8"
+    replacements = str.maketrans({
+        "\u2018": "'", "\u2019": "'", "\u201c": '"', "\u201d": '"',
+        "\u2013": "-", "\u2014": "-", "\u2011": "-", "\u2212": "-",
+        "\u2022": "-", "\u2026": "...", "\u00a0": " ",
+    })
+    return text.translate(replacements).encode(encoding, errors="replace").decode(encoding)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -459,13 +479,13 @@ def main(argv: list[str] | None = None) -> int:
                 api_key = load_key(args.key_file)
                 ai_text = ask_openrouter(license_text, api_key, args.model, str(result["id"]))
             except (ValueError, RuntimeError) as exc:
-                print(f"AI fallback unavailable: {exc}", file=sys.stderr)
+                print(console_safe(f"AI fallback unavailable: {exc}"), file=sys.stderr)
                 ai_error = True
         else:
             print("AI fallback is only used for unknown or tricky licenses; using the local summary.")
 
-    print(f"License file: {path}\n")
-    print(explain(result, ai_text))
+    print(console_safe(f"License file: {path}\n"))
+    print(console_safe(explain(result, ai_text)))
     return 1 if ai_error else 0
 
 
